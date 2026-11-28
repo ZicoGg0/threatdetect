@@ -4,108 +4,144 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Threat Detection System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <header class="topbar">
-    <div class="wrap">
-      <div class="brand">
-        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3Zm0 2.2 6 2.2V11c0 4-2.6 7.8-6 8.9-3.4-1.1-6-4.9-6-8.9V6.4l6-2.2Z"/></svg>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
         <span>Intelligent Software Threat Detection System</span>
-      </div>
-      <span class="mode">2-stage scan</span>
+      </a>
+      <span class="top-meta mono">VirusTotal + AI analysis</span>
     </div>
   </header>
 
-  <main class="wrap">
-    <section class="intro">
-      <h1>Scan a file for viruses and malicious content</h1>
-      <p>Every file goes through two independent checks:</p>
-      <div class="stages-intro">
-        <div><strong>Stage 1 · Virus scan</strong><span>The file's fingerprint is checked against VirusTotal's 70+ antivirus engines to find <em>known</em> viruses and malware.</span></div>
-        <div><strong>Stage 2 · Malicious content</strong><span>The file is stripped to its contents and an AI model reads them to find harmful <em>behaviour</em>, including new threats antivirus engines have never seen.</span></div>
+  <main>
+    <section class="hero wrap">
+      <div class="hero-text">
+        <h1>Check a file for known viruses and harmful behaviour</h1>
+        <p class="lede">Stage 1 looks up the file's fingerprint across VirusTotal's 70+ antivirus engines. Stage 2 has an AI read what the file contains, to catch new and custom threats that no engine knows yet.</p>
+
+        <div id="config-warning" class="notice" hidden></div>
+
+        <label id="drop" class="drop" for="file">
+          <input id="file" type="file" hidden>
+          <svg class="icon icon-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>
+          <span class="drop-title">Drop a file to scan</span>
+          <span class="btn primary">Choose a file</span>
+          <span class="drop-meta">Up to {{ max_mb }} MB · scripts, documents, PDFs, archives, executables</span>
+        </label>
+
+        <div id="progress" class="progress" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <div>
+            <div id="progress-title" class="progress-title"></div>
+            <div id="progress-sub" class="meta mono"></div>
+          </div>
+        </div>
+
+        <div id="error" class="notice error" hidden></div>
       </div>
+
+      <figure class="example" aria-label="Example report">
+        <div class="mini">
+          <div class="mini-file">
+            <span class="tag mono">sha256 275a02…fd0f</span>
+            <span class="mini-name">eicar.com</span>
+          </div>
+          <div class="mini-verdict">
+            <div>
+              <div class="status"><span class="dot neg"></span>Blocked</div>
+              <div class="mini-title">Known virus detected</div>
+            </div>
+            <div class="risk">
+              <div class="risk-num mono neg-text">100</div>
+              <div class="meta">Risk score</div>
+            </div>
+          </div>
+          <div class="mini-stage">
+            <div class="stage-head"><span>Stage 1 · Virus scan</span><span class="meta mono">64 / 66 engines</span></div>
+            <div class="ticks" id="ex-ticks"></div>
+            <div class="meta">Flagged as <span class="mono">virus.eicar/test</span></div>
+          </div>
+          <div class="mini-stage">
+            <div class="stage-head"><span>Stage 2 · Malicious content</span><span class="meta mono">risk 5 / 100</span></div>
+            <div class="mini-line"><span class="dot pos"></span>No harmful behaviour found</div>
+            <div class="meta">A harmless test string that antivirus engines detect on purpose</div>
+          </div>
+        </div>
+        <figcaption class="meta">Example: the EICAR antivirus test file, scanned by this tool</figcaption>
+      </figure>
     </section>
 
-    <div id="config-warning" class="notice warn" hidden></div>
-
-    <label id="drop" class="drop" for="file">
-      <input id="file" type="file" hidden>
-      <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path fill="currentColor" d="M11 16V7.8L8.4 10.4 7 9l5-5 5 5-1.4 1.4L13 7.8V16h-2Zm-6 4c-.6 0-1-.4-1-1v-4h2v3h12v-3h2v4c0 .6-.4 1-1 1H5Z"/></svg>
-      <span class="drop-title">Drop a file here or <u>browse</u></span>
-      <span class="drop-sub">Scripts, documents, PDFs, archives, executables · up to {{ max_mb }} MB</span>
-    </label>
-
-    <section id="progress" class="card" hidden>
-      <div class="spinner"></div>
-      <div>
-        <div id="progress-title" class="progress-title">Working…</div>
-        <div id="progress-sub" class="muted small"></div>
-      </div>
-    </section>
-
-    <div id="error" class="notice error" hidden></div>
-
-    <section id="report" hidden>
-      <div id="banner" class="banner">
-        <div class="banner-icon" id="banner-icon"></div>
-        <div class="banner-text">
-          <div class="banner-status" id="banner-status"></div>
-          <div class="banner-title" id="banner-title"></div>
-          <div class="banner-sub" id="banner-sub"></div>
+    <section id="report" class="report wrap" hidden>
+      <div class="card verdict" id="verdict">
+        <div class="verdict-file">
+          <span class="tag mono" id="v-tag"></span>
+          <span class="v-name" id="v-name"></span>
+          <span class="meta" id="v-type"></span>
         </div>
-        <div class="banner-score">
-          <div class="score-num" id="score-num"></div>
-          <div class="small">risk score</div>
+        <div class="verdict-main">
+          <div>
+            <div class="status"><span class="dot" id="v-dot"></span><span id="v-status"></span></div>
+            <h2 id="v-title"></h2>
+            <p class="v-sub" id="v-sub"></p>
+          </div>
+          <div class="risk">
+            <div class="risk-num mono" id="v-risk"></div>
+            <div class="meta">Risk score</div>
+          </div>
         </div>
       </div>
 
-      <div class="stage-grid">
-        <div class="card stage" id="stage-virus">
-          <div class="stage-label">Stage 1 · Virus scan <span class="muted">(VirusTotal)</span></div>
-          <div class="stage-answer" id="virus-answer"></div>
-          <div class="stage-detail" id="virus-detail"></div>
-          <div class="bar" id="virus-bar" hidden></div>
-          <div class="stage-actions" id="virus-actions"></div>
+      <div class="stages">
+        <div class="card stage">
+          <div class="stage-head"><span>Stage 1 · Virus scan</span><span class="meta mono">VirusTotal</span></div>
+          <div class="stage-answer"><span class="dot" id="s1-dot"></span><span id="s1-answer"></span></div>
+          <p class="stage-detail" id="s1-detail"></p>
+          <div class="ticks" id="s1-ticks" hidden></div>
+          <div class="stage-actions" id="s1-actions"></div>
         </div>
-        <div class="card stage" id="stage-ai">
-          <div class="stage-label">Stage 2 · Malicious content <span class="muted">(AI analysis)</span></div>
-          <div class="stage-answer" id="ai-answer"></div>
-          <div class="stage-detail" id="ai-detail"></div>
-        </div>
-      </div>
-
-      <div class="card" id="ai-summary-card">
-        <h3>AI analysis</h3>
-        <div class="chips" id="chips"></div>
-        <p id="summary" class="summary"></p>
-        <p id="recommendation" class="recommendation"></p>
-      </div>
-
-      <div class="card" id="impact-card">
-        <h3>What this file would do if executed</h3>
-        <ol id="impact" class="impact"></ol>
-      </div>
-
-      <div class="card" id="components-card">
-        <h3>Malicious components</h3>
-        <div id="components" class="components"></div>
-      </div>
-
-      <div class="card" id="indicators-card">
-        <h3>Indicators of compromise</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Type</th><th>Value</th><th>Context</th></tr></thead>
-            <tbody id="indicators"></tbody>
-          </table>
+        <div class="card stage">
+          <div class="stage-head"><span>Stage 2 · Malicious content</span><span class="meta mono">AI analysis</span></div>
+          <div class="stage-answer"><span class="dot" id="s2-dot"></span><span id="s2-answer"></span></div>
+          <p class="stage-detail" id="s2-detail"></p>
+          <dl class="facts" id="s2-facts"></dl>
         </div>
       </div>
 
-      <div class="card" id="engines-card">
-        <div class="engines-head">
+      <div class="card section" id="ai-card">
+        <h3>What the AI found</h3>
+        <p class="summary" id="ai-summary"></p>
+        <p class="rec" id="ai-rec"></p>
+
+        <div class="sub" id="impact-wrap">
+          <h4>If this file is executed</h4>
+          <ol class="steps" id="impact"></ol>
+        </div>
+        <div class="sub" id="comp-wrap">
+          <h4>Harmful parts</h4>
+          <ul class="rows" id="components"></ul>
+        </div>
+        <div class="sub" id="ioc-wrap">
+          <h4>Indicators</h4>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Type</th><th>Value</th><th>Context</th></tr></thead>
+              <tbody id="indicators"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card section" id="engines-card">
+        <div class="section-head">
           <h3>Antivirus engine results</h3>
-          <label class="small"><input type="checkbox" id="only-detected" checked> Detections only</label>
+          <label class="toggle"><input type="checkbox" id="only-detected" checked> Detections only</label>
         </div>
         <div class="table-wrap">
           <table>
@@ -113,28 +149,28 @@
             <tbody id="engines"></tbody>
           </table>
         </div>
-        <p class="small"><a id="permalink" target="_blank" rel="noopener">Full report on VirusTotal ↗</a></p>
+        <a class="ext" id="permalink" target="_blank" rel="noopener">Full report on VirusTotal
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+        </a>
       </div>
 
-      <div class="card">
+      <div class="card section">
         <h3>File details</h3>
-        <dl class="meta" id="meta"></dl>
-        <div id="obs-wrap" hidden>
-          <h3>Pre-scan observations</h3>
-          <ul id="observations" class="obs"></ul>
+        <dl class="meta-list" id="meta"></dl>
+        <div class="sub" id="obs-wrap" hidden>
+          <h4>Pre-scan observations</h4>
+          <ul class="obs" id="observations"></ul>
         </div>
         <details class="extracted">
-          <summary>Show content extracted for the AI (<span id="extract-size"></span>)</summary>
+          <summary>Content extracted for the AI <span class="meta mono" id="extract-size"></span></summary>
           <pre id="extract-preview"></pre>
         </details>
       </div>
     </section>
   </main>
 
-  <footer class="wrap muted small">
-    Stage 1 only recognises viruses already known to antivirus vendors. Stage 2 verdicts come from an AI model
-    and can be wrong. Treat any flagged file as unsafe, and do not rely on an "allowed" verdict alone for
-    high-risk files.
+  <footer class="wrap foot">
+    Stage 1 only recognises viruses that antivirus vendors already know. Stage 2 verdicts come from an AI model and can be wrong. Treat any flagged file as unsafe, and do not rely on an allowed verdict alone for high-risk files.
   </footer>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>

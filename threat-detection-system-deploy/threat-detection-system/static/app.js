@@ -82,7 +82,7 @@
     if (o === "malicious" || o === "suspicious") {
       title = virusHit && aiHit ? "Virus and harmful behaviour" : virusHit ? "Known virus" : "Harmful behaviour";
       const parts = [];
-      if (virusHit) parts.push(`${v.stats.malicious} / ${v.total} engines${v.threat_label ? ` as ${v.threat_label}` : ""}`);
+      if (virusHit) parts.push(`${v.stats.malicious} / ${v.total} engines${v.threat_label ? ` as ${v.threat_label}` : ""}${v.hit_source && v.hit_source !== "file" ? ` in ${v.hit_source}` : ""}`);
       if (aiHit) parts.push(`AI: ${a.threat_type || a.verdict}`);
       sub = parts.join(" · ");
     } else if (o === "incomplete") {
@@ -104,6 +104,18 @@
     risk.className = `risk-num mono ${tone(o)}-text`;
   }
 
+  // files inside an archive that Stage 1 also looked up
+  function membersHtml(v) {
+    const list = v.members || [];
+    if (!list.length) return "";
+    const rows = list.map((m) => {
+      const label = m.status === "found" ? `${m.stats.malicious} / ${m.total}` : m.status === "unknown" ? "Not in database" : "Not checked";
+      const t = { malicious: "neg", suspicious: "warn", clean: "pos" }[m.verdict] || "";
+      return `<li><span class="dot ${t}"></span><span class="mono">${esc(m.name)}</span><span class="meta">${label}</span></li>`;
+    }).join("");
+    return `<div class="members"><div class="meta">Inside the archive</div><ul>${rows}</ul></div>`;
+  }
+
   function renderVirus() {
     const v = state.virus;
     show("s1-ticks", false);
@@ -114,26 +126,35 @@
       const [t, text] = map[v.verdict];
       setDot("s1-dot", t);
       $("s1-answer").textContent = text;
+      const where = v.hit_source && v.hit_source !== "file" ? `In <span class="mono">${esc(v.hit_source)}</span> · ` : "";
       $("s1-detail").innerHTML = v.verdict === "clean"
         ? `0 / ${v.total} engines`
-        : `<span class="mono">${v.stats.malicious} / ${v.total}</span> engines${v.threat_label ? ` as <span class="mono">${esc(v.threat_label)}</span>` : ""}`;
+        : `${where}<span class="mono">${v.stats.malicious} / ${v.total}</span> engines${v.threat_label ? ` as <span class="mono">${esc(v.threat_label)}</span>` : ""}`;
       ticks($("s1-ticks"), v.stats, v.total);
       show("s1-ticks");
       show("engines-card");
       renderEngines();
       $("permalink").href = v.permalink;
+      $("s1-actions").innerHTML = membersHtml(v);
     } else if (v.status === "unknown") {
       setDot("s1-dot", "");
       $("s1-answer").textContent = "Not in VirusTotal's database";
       $("s1-detail").textContent = "";
       $("s1-actions").innerHTML = `<button class="btn" id="vt-submit" type="button">${SUBMIT_LABEL}</button>
-        <span class="meta">Uploads are public to VirusTotal users</span>`;
+        <span class="meta">Uploads are public to VirusTotal users</span>${membersHtml(v)}`;
       $("vt-submit").addEventListener("click", submitToVirusTotal);
     } else {
       setDot("s1-dot", "warn");
       $("s1-answer").textContent = "Not completed";
       $("s1-detail").textContent = v.error;
+      $("s1-actions").innerHTML = membersHtml(v);
     }
+  }
+
+  // a full VirusTotal scan replaces the file's own result but keeps the archive list
+  function mergeVirus(nv) {
+    const hit = nv.verdict === "malicious" || nv.verdict === "suspicious";
+    return { ...nv, members: state.virus.members, file_status: nv.status, hit_source: hit ? "file" : null };
   }
 
   function renderEngines() {
@@ -153,10 +174,15 @@
       setDot("s2-dot", t);
       $("s2-answer").textContent = text;
       $("s2-detail").textContent = a.verdict === "safe" ? "" : a.threat_type || "";
-      $("s2-facts").innerHTML = [
+      const m = a.model || {};
+      const s2m = $("s2-model"); if (s2m) s2m.textContent = m.name || "";
+      const facts = [
         ["Risk", `<span class="mono">${a.risk_score} / 100</span>`],
         ["Confidence", esc(a.confidence)],
-      ].map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join("");
+      ];
+      if (m.name) facts.push(["Model", `<span class="mono">${esc(m.name)}</span>${m.attempt === "backup" ? " (backup)" : ""}`]);
+      if (m.attempt === "backup" && a.primary_error) facts.push(["Primary", esc(a.primary_error)]);
+      $("s2-facts").innerHTML = facts.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join("");
     } else {
       setDot("s2-dot", "warn");
       $("s2-answer").textContent = "Not completed";
@@ -238,13 +264,13 @@
       const form = new FormData();
       form.append("file", currentFile);
       const sub = await api("/api/virus/submit", { method: "POST", body: form });
-      if (sub.virus) { state.virus = sub.virus; return renderAll(); }
+      if (sub.virus) { state.virus = mergeVirus(sub.virus); return renderAll(); }
       const started = Date.now();
       for (;;) {
         btn.textContent = `Scanning · ${Math.round((Date.now() - started) / 1000)}s`;
         await sleep(20000); // stay within the free API's 4 requests per minute
         const r = await api(`/api/virus/analysis/${encodeURIComponent(sub.analysis_id)}`);
-        if (r.status === "completed") { state.virus = r.virus; return renderAll(); }
+        if (r.status === "completed") { state.virus = mergeVirus(r.virus); return renderAll(); }
         if (Date.now() - started > 10 * 60 * 1000) throw new Error("VirusTotal timed out. Try again later");
       }
     } catch (err) {

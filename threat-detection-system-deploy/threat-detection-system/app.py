@@ -20,15 +20,17 @@ API keys (VirusTotal key, n8n scanner key) stay on this server.
 """
 
 import hashlib
+import io
 import os
 import re
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
 
-from extractor import extract
+from extractor import EXEC_EXTS, extract
 
 load_dotenv()
 
@@ -39,6 +41,10 @@ N8N_SCANNER_KEY = os.getenv("N8N_SCANNER_KEY", "").strip()
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 AI_TIMEOUT = int(os.getenv("AI_TIMEOUT_SECONDS", "180"))
 VT_DIRECT_UPLOAD_LIMIT = 32 * 1024 * 1024
+# Free VirusTotal keys allow 4 lookups per minute: the file itself + up to 3 files inside an archive
+VT_MEMBER_LOOKUPS = int(os.getenv("VT_MEMBER_LOOKUPS", "3"))
+ARCHIVE_TYPES = ("ZIP archive", "Java archive (JAR)", "Android app (APK)")
+MEMBER_PRIORITY_EXTS = EXEC_EXTS | {"py", "php", "html", "htm", "pdf", "docm", "xlsm", "pptm", "doc", "xls", "zip"}
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
@@ -114,7 +120,7 @@ def vt_summary(data):
     }
 
 
-def stage_virus(sha256):
+def vt_lookup(sha256):
     try:
         data = vt_request("GET", f"/files/{sha256}")
     except StageError as exc:
@@ -122,6 +128,66 @@ def stage_virus(sha256):
     if data is None:
         return {"status": "unknown", "verdict": "unknown"}
     return vt_summary(data["data"])
+
+
+def archive_members(data, file_type):
+    """Fingerprints of the most interesting files inside a ZIP/JAR/APK (scripts and executables first)."""
+    if file_type not in ARCHIVE_TYPES or VT_MEMBER_LOOKUPS <= 0:
+        return []
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return []
+    candidates = []
+    for info in zf.infolist():
+        if info.is_dir() or info.flag_bits & 1 or info.file_size == 0 or info.file_size > VT_DIRECT_UPLOAD_LIMIT:
+            continue
+        ext = info.filename.rsplit(".", 1)[-1].lower() if "." in info.filename else ""
+        candidates.append((0 if ext in MEMBER_PRIORITY_EXTS else 1, info))
+    candidates.sort(key=lambda c: c[0])
+    members, seen = [], set()
+    for _, info in candidates:
+        try:
+            digest = hashlib.sha256(zf.read(info)).hexdigest()
+        except Exception:
+            continue
+        if digest in seen:
+            continue
+        seen.add(digest)
+        members.append({"name": info.filename, "sha256": digest})
+        if len(members) >= VT_MEMBER_LOOKUPS:
+            break
+    return members
+
+
+def stage_virus(sha256, members=()):
+    """Look up the file itself and any archive members. If something inside the archive is a known
+    virus, the result describes that detection and says where it was found."""
+    result = vt_lookup(sha256)
+    result["file_status"] = result["status"]
+    result["hit_source"] = "file" if result["verdict"] in ("malicious", "suspicious") else None
+
+    checked = []
+    for m in members:
+        r = vt_lookup(m["sha256"])
+        checked.append({**m, **r})
+    if checked:
+        result["members"] = [
+            {k: c.get(k) for k in ("name", "sha256", "status", "verdict", "stats", "total", "threat_label", "permalink", "error")}
+            for c in checked
+        ]
+
+    rank = {"malicious": 2, "suspicious": 1}
+    flagged = [c for c in checked if c["verdict"] in rank]
+    if flagged:
+        best = max(flagged, key=lambda c: (rank[c["verdict"]], c["stats"]["malicious"]))
+        mine = rank.get(result["verdict"], 0), (result.get("stats") or {}).get("malicious", 0)
+        if (rank[best["verdict"]], best["stats"]["malicious"]) > mine:
+            for k in ("status", "verdict", "stats", "total", "threat_label", "names", "type", "engines", "permalink"):
+                result[k] = best.get(k)
+            result.pop("error", None)
+            result["hit_source"] = best["name"]
+    return result
 
 
 # --------------------------------------------------------------------------- #
@@ -195,8 +261,10 @@ def scan():
     sha256 = hashlib.sha256(data).hexdigest()
     stripped = extract(f.filename, data)
 
+    members = archive_members(data, stripped["file_type"])
+
     with ThreadPoolExecutor(max_workers=2) as pool:
-        virus_job = pool.submit(stage_virus, sha256)
+        virus_job = pool.submit(stage_virus, sha256, members)
         ai_job = pool.submit(stage_ai, f.filename, data, sha256, stripped)
         virus, ai = virus_job.result(), ai_job.result()
 

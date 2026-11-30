@@ -62,6 +62,29 @@ script was unknown to VirusTotal but caught by Stage 2 as a "Phishing credential
 * **Robust parsing:** if the AI returns slightly malformed JSON, the workflow repairs it, or as a last
   resort recovers the verdict, score, threat type and summary.
 
+## Archives: checking the files inside
+
+For ZIP, JAR and APK uploads, Stage 1 also looks up the fingerprints of up to 3 files inside the archive
+(scripts and executables first). A brand-new ZIP is unknown to VirusTotal, but a known virus hidden inside
+it is still caught, and the page shows where it was found ("In eicar.com · 65 / 67 engines") plus an
+**Inside the archive** list. Office documents are not treated as archives. Change the number of lookups
+with `VT_MEMBER_LOOKUPS` (default 3, which together with the archive itself fits the free key's
+4 lookups per minute; set 0 to turn it off).
+
+## Switching AI models
+
+The n8n workflow (`n8n/threat-scan-workflow.json`, import it with **Workflows → Import from file**) has a
+**Model Settings** node with four values:
+
+| Setting | Default | Options |
+|---|---|---|
+| `primary_provider` / `primary_model` | `gemini` / `gemini-2.5-flash` | `gemini`, `mistral`, `groq`, `anthropic` plus any model that provider offers |
+| `backup_provider` / `backup_model` | `mistral` / `mistral-small-latest` | same as above; leave `backup_provider` empty to turn the backup off |
+
+If the primary model fails, takes longer than 60 seconds or returns an unreadable answer, the workflow
+retries once with the backup. The verdict reports which model answered, and the website shows it on the
+Stage 2 card. When the backup is enabled, file contents may be sent to that provider too.
+
 ## Limitations
 
 * VirusTotal free API: 4 lookups per minute, 500 per day.

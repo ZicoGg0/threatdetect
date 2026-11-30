@@ -229,3 +229,9 @@ a:focus-visible, summary:focus-visible, .btn:focus-visible, .toggle input:focus-
 @media (prefers-reduced-motion: reduce) {
   .report { animation: none; }
 }
+
+/* ---------- Stage 1: files inside an archive ---------- */
+.members { display: grid; gap: 4px; justify-self: stretch; margin-top: 4px; }
+.members ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.members li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; }
+.members li .mono { overflow-wrap: anywhere; }
